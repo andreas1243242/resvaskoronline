@@ -1,1 +1,1 @@
-module.exports=(req,res)=>{const allowed=['xn--resvskor-3za.se','xn--vskkompaniet-gcb.se'];if(req.method!=='POST'||!allowed.includes(req.query.butik))return res.status(400).end();console.info('butiksklick',req.query.butik);res.status(204).end()}
+module.exports=(req,res)=>{const allowed=["xn--resvskor-3za.se","xn--vskkompaniet-gcb.se","www.jula.se","www.nk.se","www.ahlens.se","www.vaskan.se","dinavaskor.se"];if(req.method!=='POST'||!allowed.includes(req.query.butik))return res.status(400).end();console.info('butiksklick',req.query.butik);res.status(204).end()}
