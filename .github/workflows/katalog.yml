@@ -26,4 +26,5 @@ jobs:
           git add produkter.json kontrolldatum.txt
           git diff --cached --quiet && exit 0
           git commit -m 'Uppdatera priser och produkturval'
+          git pull --rebase origin main
           git push
