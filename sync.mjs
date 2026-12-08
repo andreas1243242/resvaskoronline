@@ -1,3 +1,4 @@
+import {mergeJula} from './jula.mjs';
 import fs from 'node:fs';
 import {chromium} from 'playwright';
 const browser=await chromium.launch();const page=await browser.newPage();const products=new Map();
@@ -9,4 +10,4 @@ try {await page.goto(url,{waitUntil:'domcontentloaded',timeout:18000});const sel
 }catch(err){const latest=new Map();for(const file of ['produkter.json','butiksunderlag.json'])for(const p of JSON.parse(fs.readFileSync(file)))if(p.store===store&&p.checked&&(!latest.has(p.url)||latest.get(p.url).checked<=p.checked))latest.set(p.url,p);for(const p of latest.values())if(Date.now()-Date.parse(p.checked)<7*86400000)products.set(p.url,p);console.warn(store,'Tidigare daterade priser används i högst sju dagar',err.message)}
 }
 }finally{await browser.close()}
-const old=JSON.parse(fs.readFileSync('produkter.json'));if(products.size<old.length*.75)throw Error('Ovanligt stor minskning. Föregående katalog behålls.');fs.writeFileSync('produkter.json','[\n'+[...products.values()].map(x=>JSON.stringify(x)).join(',\n')+'\n]');fs.writeFileSync('kontrolldatum.txt',new Date().toISOString().slice(0,10));
+const old=JSON.parse(fs.readFileSync('produkter.json'));const catalog=mergeJula([...products.values()],JSON.parse(fs.readFileSync('butiksunderlag.json')));if(catalog.length<old.length*.75)throw Error('Ovanligt stor minskning. Föregående katalog behålls.');fs.writeFileSync('produkter.json','[\n'+catalog.map(x=>JSON.stringify(x)).join(',\n')+'\n]');fs.writeFileSync('kontrolldatum.txt',new Date().toISOString().slice(0,10));

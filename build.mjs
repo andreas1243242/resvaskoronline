@@ -1,7 +1,8 @@
+import {mergeJula} from './jula.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-const base=JSON.parse(fs.readFileSync('produkter.json','utf8'));const products=[...base];for(const store of ['Jula','NK','Åhléns']){if(!base.some(p=>p.store===store))products.push(...JSON.parse(fs.readFileSync('butiksunderlag.json','utf8')).filter(p=>p.store===store&&Date.now()-Date.parse(p.checked)<7*86400000))}
+const base=JSON.parse(fs.readFileSync('produkter.json','utf8'));const products=mergeJula(base, JSON.parse(fs.readFileSync('butiksunderlag.json','utf8')));for(const store of ['NK','Åhléns']){if(!base.some(p=>p.store===store))products.push(...JSON.parse(fs.readFileSync('butiksunderlag.json','utf8')).filter(p=>p.store===store&&Date.now()-Date.parse(p.checked)<7*86400000))}
 const template=fs.readFileSync('index.html','utf8');
 const date=fs.existsSync('kontrolldatum.txt')?fs.readFileSync('kontrolldatum.txt','utf8').trim():'2026-12-07';
 const domain='https://www.resvaskoronline.se';
