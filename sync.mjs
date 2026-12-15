@@ -41,11 +41,15 @@ async function importStore(urls, store) {
       const rows = await readCategory(url);
       for (const row of rows) {
         if (!row.price || !row.img.startsWith('https://')) continue;
+        if (store === 'Dina Väskor') row.checked = new Date().toISOString().slice(0, 10);
         const previous = batch.get(row.url);
         if (previous) row.tags = [...new Set([...previous.tags, ...row.tags])];
         batch.set(row.url, row);
       }
       await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    if (store === 'Dina Väskor' && batch.size < old.filter(p => p.store === store).length * 0.75) {
+      throw new Error('Ovanligt få produkter hos Dina Väskor', {cause: new Error(String(batch.size))});
     }
   } catch (error) {
     if (!error.cause) throw error;
@@ -67,8 +71,17 @@ try {
   await importStore(sources.filter(url => !url.includes('kompaniet')), 'Resväskor.se');
   await importStore(['https://dinavaskor.se/sortiment/vaskor/resvaskor/'], 'Dina Väskor');
 for(const [store,url] of [["Jula","https://www.jula.se/catalog/fritid/vaskor-och-resetillbehor/resvaskor-och-tillbehor/resvaskor/"],["NK","https://www.nk.se/herr/vaskor/resvaskor"],["Åhléns","https://www.ahlens.se/dam/vaskor-planbocker/resvaskor"]]){
-try {await page.goto(url,{waitUntil:'domcontentloaded',timeout:18000});const selector=store==='Jula'?'article a[href*="/resvaskor/"]':store==='NK'?'a[href*="-v00"]':'a[href*="/produkter/"]';await page.waitForSelector(selector,{state:'attached',timeout:12000});let results=await page.evaluate(store=>{const out=new Map;for(const a of document.querySelectorAll('a[href]')){const product=store==='Jula'?/\/resvaskor\/[^/]+-\d+\/$/.test(a.pathname):store==='NK'?/-v\d+\/?$/i.test(a.pathname):a.pathname.startsWith('/produkter/');if(!product||!a.innerText.trim())continue;let e=a;for(let i=0;i<5&&e;i++,e=e.parentElement){const im=e.querySelector('img');const t=e.innerText;const pr=t.match(/(?:^|\n)(\d{1,3}(?:[\u00a0 ]\d{3})*|\d+)(?:[,.](\d{2}))?\s*kr\b/i);if(!im||!pr||t.length>650)continue;const parts=a.innerText.trim().split(/\n+/);const name=store==='Jula'?parts.slice(0,2).reverse().join(' '):parts.join(' ');const img=im.currentSrc||im.src;if(!img.startsWith('http')||!name||name.length>200)continue;const tag=/kabin|cabin/i.test(name)?'kabinvaskor':/mellanstor|medium/i.test(name)?'mellanstora-resvaskor':/\bstor\b|\blarge\b/i.test(name)?'stora-resvaskor':/underseat/i.test(name)?'underseater':'resvaskor';out.set(a.href,{name,info:im.alt||'Resväska',store,img,url:a.href,price:Number(pr[1].replace(/\s/g,''))+Number(pr[2]||0)/100,tags:[tag]});break}}return [...out.values()]},store);if(!results.length)throw Error('Tom produktlista: '+store);for(const p of results)products.set(p.url,{...p,checked:new Date().toISOString().slice(0,10)});console.log(store,results.length);
-}catch(err){const latest=new Map();for(const file of ['produkter.json','butiksunderlag.json'])for(const p of JSON.parse(fs.readFileSync(file)))if(p.store===store&&p.checked&&(!latest.has(p.url)||latest.get(p.url).checked<=p.checked))latest.set(p.url,p);for(const p of latest.values())if(Date.now()-Date.parse(p.checked)<7*86400000)products.set(p.url,p);console.warn(store,'Tidigare daterade priser används i högst sju dagar',err.message)}
+try {await page.goto(url,{waitUntil:'domcontentloaded',timeout:18000});const selector=store==='Jula'?'article a[href*="/resvaskor/"]':store==='NK'?'a[href*="-v00"]':'a[href*="/produkter/"]';await page.waitForSelector(selector,{state:'attached',timeout:12000});let results=await page.evaluate(store=>{const out=new Map;for(const a of document.querySelectorAll('a[href]')){const product=store==='Jula'?/\/resvaskor\/[^/]+-\d+\/$/.test(a.pathname):store==='NK'?/-v\d+\/?$/i.test(a.pathname):a.pathname.startsWith('/produkter/');if(!product||!a.innerText.trim())continue;let e=a;for(let i=0;i<5&&e;i++,e=e.parentElement){const im=e.querySelector('img');const t=e.innerText;const pr=t.match(/(?:^|\n)(\d{1,3}(?:[\u00a0 ]\d{3})*|\d+)(?:[,.](\d{2}))?\s*kr\b/i);if(!im||!pr||t.length>650)continue;const parts=a.innerText.trim().split(/\n+/);
+const titleIndex = parts.findIndex(line => /(?:resväska|kabinväska|väskset)/i.test(line));
+if (store === 'Jula' && (titleIndex < 0 || !parts[titleIndex + 1])) continue;
+const name = store === 'Jula' ? parts[titleIndex + 1] + ' ' + parts[titleIndex] : parts.join(' ');
+const img=im.currentSrc||im.src;if(!img.startsWith('http')||!name||name.length>200)continue;const tag=/kabin|cabin/i.test(name)?'kabinvaskor':/mellanstor|medium/i.test(name)?'mellanstora-resvaskor':/\bstor\b|\blarge\b/i.test(name)?'stora-resvaskor':/underseat/i.test(name)?'underseater':'resvaskor';out.set(a.href,{name,info:im.alt||'Resväska',store,img,url:a.href,price:Number(pr[1].replace(/\s/g,''))+Number(pr[2]||0)/100,tags:[tag]});break}}return [...out.values()]},store);
+if (store === 'Jula') {
+  const count = (await page.locator('body').innerText()).match(/Du har sett (\d+) av (\d+) produkter/i);
+  if (!count || Number(count[2]) !== results.length) throw Error('Ofullständig kategori hos Jula');
+}
+if(!results.length)throw Error('Tom produktlista: '+store);for(const p of results)products.set(p.url,{...p,checked:new Date().toISOString().slice(0,10)});console.log(store,results.length);
+}catch(err){const latest=new Map();for(const file of ['produkter.json','butiksunderlag.json'])for(const p of JSON.parse(fs.readFileSync(file)))if(p.store===store&&p.checked&&(!latest.has(p.url)||latest.get(p.url).checked<=p.checked))latest.set(p.url,p);for(const p of latest.values())if(Date.now()-Date.parse(p.checked)<7*86400000)products.set(p.url,p);console.warn('::warning::'+store,'Tidigare daterade priser används i högst sju dagar',err.message)}
 }
 }finally{await browser.close()}
 const catalog=mergeJula([...products.values()],JSON.parse(fs.readFileSync('butiksunderlag.json')));if(catalog.length<old.length*.75)throw Error('Ovanligt stor minskning. Föregående katalog behålls.');fs.writeFileSync('produkter.json','[\n'+catalog.map(x=>JSON.stringify(x)).join(',\n')+'\n]');fs.writeFileSync('kontrolldatum.txt',new Date().toISOString().slice(0,10));
