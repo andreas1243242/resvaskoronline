@@ -7,7 +7,7 @@ async function readCategory(url) {
   const first = url.includes('kompaniet');
   const tag = new URL(url).pathname.split('/').filter(Boolean).pop();
   const isDina = new URL(url).hostname === 'dinavaskor.se';
-  const selector = isDina ? '.product.instock' : first ? 'a[href*="/produkter/"] img' : '.product-item__body h3';
+  const selector = isDina ? '.product' : first ? 'a[href*="/produkter/"] img' : '.product-item__body h3';
   for (let attempt = 1; attempt <= 3; attempt++) {
     const page = await browser.newPage();
     try {
@@ -16,6 +16,20 @@ async function readCategory(url) {
       if (!response?.ok()) throw Error('HTTP ' + response?.status());
       await page.waitForSelector(selector + ':visible', {timeout: 15000 * attempt});
       const rows = isDina ? await page.evaluate(()=>Array.from(document.querySelectorAll('.product.instock')).flatMap(card=>{const a=card.querySelector('.woocommerce-loop-product__link'),im=card.querySelector('img'),pr=card.querySelector('ins .amount')||card.querySelector('.amount');if(!a||!im||!pr)return [];const name=a.innerText.trim(),price=Number(pr.textContent.replace(/[^\d.]/g,''));if(!name||!price)return [];const tag=/kabin/i.test(name)?'kabinvaskor':/mellanstor|medium/i.test(name)?'mellanstora-resvaskor':/\bstor\b/i.test(name)?'stora-resvaskor':/underseater/i.test(name)?'underseater':'resvaskor';return [{name,price,img:im.getAttribute('data-src')||im.currentSrc||im.src,url:a.href,info:name.match(/\d+\s*cm/i)?.[0]||'Reseväska',store:'Dina Väskor',tags:[tag]}]})) : await page.evaluate(({first,tag})=>{if(first)return [...document.querySelectorAll('a[href*="/produkter/"]')].map(a=>{const im=a.querySelector('img');if(!im||!im.alt)return;const t=a.parentElement.innerText,lines=t.split(/\n+/),idx=lines.indexOf(im.alt),m=t.match(/(?:fr\.\s*)?([\d][\d ]*)\s*kr/i);if(idx<1||!m||/slut i lager/i.test(t))return;return {name:im.alt,info:lines[idx+1],brand:lines[idx-1],img:im.currentSrc||im.src,url:a.href,price:Number(m[1].replace(/\s/g,'')),from:m[0].startsWith('fr.'),tags:[tag]}}).filter(Boolean);return [...document.querySelectorAll('.product-item__body h3')].map(h=>{const li=h.closest('li'),a=li?.querySelector('a[href]'),im=li?.querySelector('img.js-product-item-img');if(!a||!im)return;const name=h.innerText.trim(),s=li.innerText.split(name).pop(),ms=[...s.matchAll(/(?:\d{1,3}[ \u00a0])?\d{1,3}\s*kr/g)];if(!ms.length)return;return {name,info:s.slice(0,ms[0].index).trim().replace(/\n+/g,' · ').replace(/kg(?=\d)/g,' kg · ').replace(/L(?=\d)/g,' L · '),url:a.href,img:new URL(im.getAttribute('data-src')||im.src,location.href).href,price:Number(ms.at(-1)[0].replace(/\D/g,'')),store:'Resväskor.se',tags:[tag]}}).filter(Boolean)},{first,tag});
+      if (isDina) {
+        const {count, stock, summary, next} = await page.evaluate(() => ({
+          count: document.querySelectorAll('.product').length,
+          stock: document.querySelectorAll('.product.instock').length,
+          summary: document.querySelector('.woocommerce-result-count')?.innerText,
+          next: document.querySelector('a.next.page-number, a.next.page-numbers')?.href
+        }));
+        const range = summary?.match(/(\d+)\s*[–-]\s*(\d+)\s+av\s+(\d+)/);
+        if (!range || count !== +range[2] - +range[1] + 1 || stock !== rows.length ||
+            rows.some(p => !p.img.startsWith('https://') || !(p.price > 0))) {
+          throw Error('Inga giltiga produkter eller ofullständig sida hos Dina Väskor');
+        }
+        return {rows, start:+range[1], end:+range[2], total:+range[3], next};
+      }
       if (!rows.some(row => row.price > 0 && row.img?.startsWith('https://'))) {
         throw Error('Inga giltiga produkter');
       }
@@ -31,6 +45,27 @@ async function readCategory(url) {
   }
 }
 
+async function readDina(base) {
+  const all = [];
+  let url = base, end = 0, total;
+  while (url) {
+    const part = await readCategory(url);
+    total ??= part.total;
+
+    console.log(url, part.start, part.end, part.total, part.rows.length);
+    if (part.start !== end + 1 || part.end < part.start || part.total !== total || part.end > total ||
+        (part.end < total && !part.next) || (part.next && !part.next.startsWith(base+'page/'))) {
+      throw Error('Ofullständig sidindelning hos Dina Väskor', {cause: new Error(url)});
+    }
+    end = part.end;
+    all.push(...part.rows);
+    url = part.next;
+  }
+  const rows = all;
+  if (!rows.length || new Set(rows.map(p=>p.url)).size !== rows.length) throw Error('Kontrollera Dina Väskor', {cause:new Error(base)});
+  return rows;
+}
+
 const old = JSON.parse(fs.readFileSync('produkter.json'));
 const previousDate = fs.readFileSync('kontrolldatum.txt', 'utf8').trim();
 
@@ -38,7 +73,7 @@ async function importStore(urls, store) {
   const batch = new Map();
   try {
     for (const url of urls) {
-      const rows = await readCategory(url);
+      const rows = store === 'Dina Väskor' ? await readDina(url) : await readCategory(url);
       for (const row of rows) {
         if (!row.price || !row.img.startsWith('https://')) continue;
         if (store === 'Dina Väskor') row.checked = new Date().toISOString().slice(0, 10);
