@@ -20,6 +20,8 @@ jobs:
       - run: node sync.mjs
       - run: node history.mjs
       - run: node build.mjs
+      - run: node --test catalog.test.mjs
+      - run: node report.mjs
       - name: Publicera kontrollerad katalog
         run: |
           git config user.name 'github-actions[bot]'
@@ -29,3 +31,5 @@ jobs:
           git commit -m 'Uppdatera priser och produkturval'
           git pull --rebase origin main
           git push
+
+
