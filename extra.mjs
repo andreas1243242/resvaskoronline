@@ -1,4 +1,16 @@
 export const sources={
+ 'NEYE':'www.neye.se/resvaskor/',
+ 'Boozt':'www.boozt.com/se/sv/klader-for-kvinnor/vaeskor/resvaskor',
+ 'Case of Sweden':'caseofsweden.se/collections/resvaskor',
+ 'WeCarry':'wecarry.se/collections/resvaskor',
+ 'Adriatik':'www.adriatik.se/collections/resvaskor',
+ 'Local Store':'www.localstore.se/collections/resvaskor',
+ 'Handelshuset':'www.handelshuset.se/1489-resvaeskorcabinvaeskor',
+ 'Visko':'www.visko.se/vaskor/resvaskor/',
+ 'Barnresebutiken':'www.barnresebutiken.se/vaskor/resvaskor-for-barn/',
+ 'ÖoB':'www.xn--ob-eka.se/fritid/vaskor--resetillbehor/resvaskor/',
+ 'Home-Tex':'www.home-tex.se/shop/resvaskor-och-resvaskset-145s1.html',
+
  'Biltema':'www.biltema.se/fritid/resa/resvaskor/',
  'XXL':'www.xxl.se/sport/ovrig-sport/vaskor-ryggsackar/resvaskor/c/1616008',
  'Travelaway':'travelaway.se/collections/resvaskor',
@@ -16,7 +28,7 @@ function extract(store){
  const links=[...document.links], rows=[],text=document.body.innerText,clean=t=>t.trim().split(/\n+/).map(x=>x.trim()).filter(Boolean)
  const image=e=>{let i=e?.querySelector('img');return i?.getAttribute('data-src')||(i?.currentSrc?.startsWith('https:')?i.currentSrc:i?.src)||''}
  function add(url,name,img,price,info='',brand=''){
-  if(/Knirps|luggage tag|webbing handle|bagagerem|luggage strap|packkub|paraply|necessär|passfodral|bagagevåg|bagageband|luggage cover|bagagetagg|adresslapp|reselås|hänglås|foldable shopper|bagagebricka|sovmask|nackkudde/i.test(name))return
+  if(/Digitalvåg|Knirps|luggage tag|webbing handle|bagagerem|luggage strap|packkub|paraply|necessär|passfodral|bagagevåg|bagageband|luggage cover|bagagetagg|adresslapp|reselås|hänglås|foldable shopper|bagagebricka|sovmask|nackkudde/i.test(name))return
   if(!price||!name||!img||!url||!Number.isFinite(+price)||price<1||price>100000)return
   img=new URL(img,location.href).href
   if(!img.startsWith('https://')||!url.startsWith(location.origin+'/'))return
@@ -40,6 +52,39 @@ function extract(store){
  }
  for(let a of links){
   let t=a.innerText.trim(),l=clean(t),p=a.parentElement,m
+  if(['Case of Sweden','WeCarry','Adriatik','Local Store'].includes(store)&&a.pathname.includes('/products/')&&t&&!t.includes('\n')&&t.length>5){
+   const card=store==='Adriatik'?p:a.closest('product-item,product-card,grid-list > div')
+   if(!card||/slutsåld|slut i lager/i.test(card.innerText))continue
+   const price=card.innerText.match(/(\d[\d ,.\u00a0]*)\s*kr\b/i)
+   if(price){
+    const brand=['WeCarry','Local Store'].includes(store)?clean(card.innerText).find(z=>!/%|rea$|nyhet|spara/i.test(z)):''
+    add(a.href,t,image(card),money(price[1]),'',brand===t?'':brand)
+   }
+  }
+  if(store==='Boozt'&&/_\d{7,}\/\d+/.test(a.pathname)&&image(a)){
+   let card=p.parentElement.parentElement
+   const title=a.querySelector('img')?.alt
+   if(title&&card.innerText.length<500&&(m=card.innerText.match(/(\d[\d \u00a0,]*)\s*kr\b/i)))add(a.href,title,image(a),money(m[1]))
+  }
+  if(store==='NEYE'&&/-id-\d+\/$/.test(a.pathname)){
+   const lines=clean(p.innerText)
+   const start=lines.findIndex(x=>/\d kr/.test(x))
+   const prices=[...p.innerText.matchAll(/([\d.,]+) kr/g)]
+   if(start>=2&&prices.length&&/resväsk|kabin|trolley|duffel|spinner|underseat|rullväsk|carry.on|check.in|kuffert/i.test(lines[start-1]))add(a.href,lines[start-2]+' '+lines[start-1],image(a),money(prices.at(-1)[1].replaceAll('.','')),'',lines[start-2])
+  }
+  if(store==='Visko'&&image(a)&&(m=t.match(/([\d.]+);-/))){
+   const idx=l.findIndex(x=>x.includes(';-'))
+   if(idx>=2)add(a.href,l.slice(idx-2,idx).join(' '),image(a),Number(m[1].replaceAll('.','')),'',l[idx-2])
+  }
+  if(store==='ÖoB'&&/resvaskor\/.+-\d+(?:-[a-f0-9]{8})?\/$/.test(a.pathname)&&(m=t.match(/([\d ]+):-/))){
+   add(a.href,l[0],image(a),money(m[1]),l[1]+' · Kontrollera hämtning i varuhus')
+  }
+  if(store==='Home-Tex'&&/\d+p\.html/.test(a.pathname)&&/resväsk|kabinväs|kuffert/i.test(t)){
+   const f=a.closest('form')
+   if(f&&/i lager/i.test(f.innerText)&&(m=f.innerText.match(/([\d.,]+)\s*SEK/i)))add(a.href,t,image(f),money(m[1].replaceAll('.','')))
+  }
+  if(store==='Barnresebutiken'&&a.pathname.includes('/resvaskor-for-barn/')&&(m=t.match(/([\d \u00a0]+)\s*kr/i))&&/väska|trolley|trunki/i.test(l[0]))add(a.href,l[0],image(a).split('?')[0],money(m[1]),l.length>2?l[1]:'Barnväska')
+  if(store==='Handelshuset'&&t&&a.closest('h2,h3')&&(m=a.closest('article')?.innerText.match(/([\d ,\u00a0]+)\s*kr/i)))add(a.href,a.title||a.closest('article').querySelector('img')?.alt||t,image(a.closest('article')),money(m[1]))
   if(store==='XXL'&&a.pathname.includes('/p/')&&(m=t.match(/([\d \u00a0]+):-/))&&l.length>=3){
    add(a.href,l[0]+' '+l[1],image(links.find(k=>k.href===a.href&&image(k))),money(m[1]),'',l[0])
   }
@@ -95,11 +140,18 @@ export async function collect(browser,store){
  const base='https://'+sources[store], page=await browser.newPage({locale:'sv-SE'}), batch=new Map()
  try{
   const sub=store==='Biltema'?['kabinvaskor/','mellanstora-resvaskor/','stora-resvaskor/','resvaskor-for-barn/','resebags/']:null
-  let pages=sub?.length||1,total,seen=0
+  const neye=store==='NEYE'?['resvaskor','resvaskor-barn','underseater-handbagage-vaska','resvaskor-hard','kabinvaskor','resvaskor-mjuk','resvaska-set']:null
+  let pages=neye?.length||sub?.length||1,total,seen=0
   for(let n=1;n<=pages;n++){
-   const r=await page.goto(base+(sub?sub[n-1]:n>1?'?page='+n:''),{waitUntil:'domcontentloaded',timeout:75000})
+   const r=await page.goto(neye?'https://www.neye.se/'+neye[n-1]+'/':store==='Home-Tex'?base.replace('s1.html','s'+n+'.html'):base+(sub?sub[n-1]:store==='Case of Sweden'?'?filter.v.availability=1&page='+n:n>1?'?page='+n:''),{waitUntil:'domcontentloaded',timeout:75000})
+   if(store==='Boozt'&&r?.status()===429&&batch.size){
+    console.warn('::warning::Boozt begränsade åtkomsten på sida '+n+'. Endast hämtade priser uppdateras.')
+    batch.partial=true
+    break
+   }
    if(!r?.ok())throw Error('HTTP '+r?.status())
    await page.waitForTimeout(store==='Wardow'?1300:1700)
+   if(store==='Boozt')await page.waitForTimeout(6500)
    if(['Stadium','NK'].includes(store)){
     for(let i=0;i<45;i++){
      let btn=page.getByRole('button',{name:/^(ladda fler|visa fler)$/i}).first()
@@ -115,6 +167,32 @@ export async function collect(browser,store){
     await page.waitForTimeout(900)
    }
    if(store==='Wardow')await page.waitForFunction(()=>[...document.querySelectorAll('main a[href*="/products/"]')].filter(a=>a.innerText.includes('kr')).length>=30,null,{timeout:5500}).catch(()=>{})
+   if(['ÖoB','NEYE'].includes(store)){
+    await page.getByText(/^neka alla$/i).first().click({timeout:3000}).catch(()=>{})
+    await page.waitForTimeout(1000)
+   }
+   if(neye&&n===1){
+    const show=page.locator('#searchShowAllButton')
+    const expected=Number(await page.locator('#searchResultCount').first().textContent({timeout:4000}))
+    const items=page.locator('.product-grid .product-tile')
+    if(await show.isVisible())await show.click({timeout:5000})
+    let count=await items.count()
+    for(let i=0;i<120&&count<expected;i++){
+     await items.last().evaluate(a=>a.scrollIntoView({block:'center'}))
+     await page.waitForTimeout(1100)
+     await page.waitForFunction(count=>document.querySelectorAll('.product-grid .product-tile').length>count,count,{timeout:5500}).catch(()=>{})
+     let next=await items.count()
+     if(i%10===0)console.log('NEYE',next,expected)
+     if(next<=count)break
+     count=next
+    }
+    if(count>=expected&&expected>0)pages=1
+    else{batch.partial=true;console.warn('::warning::NEYE',count,expected)}
+   }
+   if(['ÖoB','Boozt','NEYE','Barnresebutiken','Visko','Home-Tex','Adriatik','Case of Sweden','WeCarry'].includes(store))await page.evaluate(async()=>{
+    for(let i=0;i<document.body.scrollHeight&&i<42000;i+=620){window.scrollTo(0,i);await new Promise(r=>setTimeout(r,150))}
+   })
+   if(store==='Adriatik')await page.waitForFunction(()=>[...document.links].filter(a=>a.pathname.includes('/products/')).every(a=>a.parentElement.innerText.includes('kr')),null,{timeout:18000}).catch(()=>{})
    let data=await page.evaluate(extract,store)
    if(store==='Wardow'&&data.raw<40){
     await page.evaluate(async()=>{
@@ -136,31 +214,41 @@ export async function collect(browser,store){
    total??=data.total
    if(n===1&&total&&['Åhléns','EPIC','Outnorth','Wardow'].includes(store))pages=Math.ceil(total/({'Åhléns':48,EPIC:20,Outnorth:24,Wardow:36}[store]))
    if(store==='Wardow'&&!(total>0))throw Error('Antal produkter saknas')
-   if(store==='Travelaway'&&n===1)pages=await page.evaluate(()=>Math.max(1,...[...document.links].filter(a=>a.pathname===location.pathname).map(a=>Number(new URL(a).searchParams.get('page'))||1)))
+   if(['Travelaway','Case of Sweden','Adriatik','WeCarry','Visko','Handelshuset','Barnresebutiken','Boozt'].includes(store)&&n===1)pages=await page.evaluate(()=>Math.max(1,...[...document.links].filter(a=>a.pathname===location.pathname).map(a=>Number(new URL(a).searchParams.get('page'))||1)))
+   if(store==='Home-Tex')pages=Math.max(pages,await page.evaluate(()=>Math.max(1,...[...document.links].map(a=>Number(a.pathname.match(/145s(\d+)\.html/)?.[1])||1))))
    if(pages>110)throw Error('Kontrollera sidantal')
    if(store==='Wardow'&&!data.raw&&batch.size>=total*.85){console.warn('::warning::Wardow slut på sidindelning',n,batch.size,total);break}
    const before=batch.size
    for(let x of data.rows){
     if(!eligible(x))continue
+    enrich(x)
     let s=x.name,tag=/underseat/i.test(s)?'underseater':/väskset|[23]-set/i.test(s)?'vaskset':/kabin|cabin|carry.on|\b5[0-5]\s*cm/i.test(s)?'kabinvaskor':/mellanstor|medium|\b6\d\s*cm/i.test(s)?'mellanstora-resvaskor':/\bstor\b|large|\b[78]\d\s*cm/i.test(s)?'stora-resvaskor':'resvaskor'
+    if(/resväskeset|set med \d resväskor|\d set resväskor/i.test(s))tag='vaskset'
     if(sub&&n<=3)tag=sub[n-1].slice(0,-1)
-    batch.set(x.url,{...x,tags:[tag],checked:new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})})
+    batch.set(x.url,{...x,tags:store==='Barnresebutiken'?[tag,'barnvaskor']:[tag],checked:new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Stockholm'})})
    }
    seen+=data.raw
    if(n===1||n===pages||n%10===0)console.log(store,n,pages,total,seen,batch.size)
-   if(n>1&&data.rows.length&&batch.size===before&&store!=='Wardow')throw Error('Upprepad sida '+n)
+   if(n>1&&data.rows.length&&batch.size===before&&!neye&&store!=='Wardow')throw Error('Upprepad sida '+n)
    if(store==='Wardow'&&n===pages&&batch.size<total*.85)throw Error('Ofullständig Wardow '+batch.size)
-   if(!data.raw&&store!=='Åhléns')throw Error('Tom sida '+n)
+   if(!data.raw&&!neye&&store!=='Åhléns')throw Error('Tom sida '+n)
   }
   if(['Åhléns','Rusta','Travelaway'].includes(store)&&(!total||seen!==total))throw Error('Fel antal '+seen+'/'+total)
+  if(['Case of Sweden','WeCarry','Adriatik','ÖoB'].includes(store)&&(!total||batch.size<total*.80))throw Error('Kontrollera kategori '+batch.size+'/'+total)
   if(!batch.size)throw Error('Inga produkter')
   if(store==='Biltema')return uniqueBiltema([...batch.values()])
-  return [...batch.values()]
+  const result=[...batch.values()]
+  if(batch.partial)result.partial=true
+  return result
  }finally{await page.close()}
 }
 
 
 export function eligible(x){
+ if(x.store==='NEYE'&&/resväskrem|resväska rem|resväska täcka|överdrag|travel tagg|flaskor|check in väska plume/i.test(x.name))return false
+ if(x.store==='Adriatik'&&/bagagetag|beauty box|resegarderob/i.test(x.name))return false
+ if(x.store==='Visko'&&/ryggsäck/i.test(x.name))return false
+ if(x.store==='Local Store'&&!/check.in|carry.on|resväsk|kabin/i.test(x.name))return false
  if(x.store==='Åhléns')return /resväs|kabinväs|spinner|trolley|check.in|carry.on|suitcase|wheel|hjul|resväskset|phantom sl|kabinbagage|cabin|underseat|väskset/i.test(x.name)&&!/skydd för|överdrag|rem till|tag för/i.test(x.name)
  return !/dramaten|shoppingvagn|webbing handle|luggage tag|bagagerem/i.test(x.name)
 }
@@ -176,3 +264,13 @@ export function uniqueBiltema(rows){
  })
 }
 
+
+export function enrich(x){
+ if(x.store==='Barnresebutiken')x.img=x.img.split('?')[0]
+ if(x.store==='Case of Sweden'&&x.name.includes(' - '))x.brand=x.name.split(' - ')[0]
+ if(x.store==='Boozt'||x.store==='Adriatik'){
+  const b=x.name.match(/^(Hâws|RakelW Travel|Caterpillar|GUESS|DAY ET|American Tourister|Epic|Airbox|Puccini|North Pioneer|Cavalet|Travelite|Samsonite|Victorinox|Delsey Paris|BOSS|Eastpak|Thule|Db|Kipling|Bric's|Lyle & Scott|Cubic One|The Chesterfield Brand|Herschel|Tommy Hilfiger|Calvin Klein) /i)
+  if(b)x.brand=b[1]
+ }
+ if(['Home-Tex','Adriatik'].includes(x.store)&&/resväskeset|set med \d resväskor|\d set resväskor/i.test(x.name))x.tags=['vaskset']
+}

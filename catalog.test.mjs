@@ -28,3 +28,18 @@ test('sajtkartan saknar dubbletter och alla mål finns',()=>{
  assert.equal(locs.length,new Set(locs).size)
  for(const path of locs)assert.ok(fs.existsSync('dist'+path+'index.html'),path)
 })
+test('utelämna fel varutyper och behåll resväskor',()=>{
+ for(const [store,name] of [['Adriatik','Epic Bagagetag'],['Visko','Datorryggsäck'],['Handelshuset','Shoppingvagn'],['Local Store','Brome Weekendbag']]){
+  assert.equal(eligible({store,name}),false)
+  assert.equal(eligible({store,name:'Resväska 75 cm'}),true)
+ }
+})
+test('alla registrerade butiker har klickmätning och rätt länkmål',async()=>{
+ const {sources}=await import('./extra.mjs')
+ const api=fs.readFileSync('api/butik.js','utf8')
+ for(const [store,src] of Object.entries(sources)){
+  const host=src.split('/')[0]
+  assert.ok(api.includes('"'+host+'"'),store)
+  for(const p of rows.filter(x=>x.store===store))assert.equal(new URL(p.url).hostname,host)
+ }
+})

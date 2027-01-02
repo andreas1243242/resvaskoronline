@@ -134,6 +134,10 @@ await Promise.all(Array.from({length:3},async()=>{
   const store=queue.shift(),saved=old.filter(x=>x.store===store)
   try{
    const fresh=await collect(browser,store)
+   if(fresh.partial){
+    const checked=new Set(fresh.map(p=>p.url))
+    for(const row of saved)if(!checked.has(row.url)&&Date.now()-Date.parse(row.checked)<7*86400000)fresh.push(row)
+   }
    if(fresh.length<saved.length*.75)throw Error('Ovanligt få träffar '+fresh.length)
    for(const p of fresh)products.set(p.url,p)
   }catch(e){

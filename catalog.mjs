@@ -23,6 +23,10 @@ export function prepare({products,slug,shop,date,esc}){
    const cm=p.info.match(/\b(\d{2})\s*cm/i)?.[1]
    if(cm)key+=' '+cm+'cm'
   }
+  if(['NEYE','Case of Sweden','WeCarry','Adriatik'].includes(p.store)&&!/(set|pack|expander|utökbar)/i.test(key)){
+   const sizeKey=key.match(/^Cavalet (?:- |Resväska |Kabinväska )?([a-zåäö]+) (\d{2})(?: *cm)?(?: (?:kabinväsk[ao]|resväsk[ao]))?(?:, [^,]+)?$/i)
+   if(sizeKey)key='Cavalet '+sizeKey[1]+' '+sizeKey[2]+'cm'
+  }
   const k=slug(key)||p.id
   if(!groups.has(k))groups.set(k,{name:key,rows:[]})
   p.model='/modeller/'+k+'/'
