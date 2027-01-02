@@ -5,6 +5,7 @@ try{saved=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
 for(const f of document.querySelectorAll('form[data-watch]')){
  const id=f.dataset.watch,input=f.querySelector('input'),status=f.querySelector('p')
  if(saved[id]){input.value=saved[id];status.textContent='Bevakas i den här webbläsaren'}
+ f.querySelector('button').disabled=false
  f.onsubmit=e=>{
   e.preventDefault()
   try{saved[id]=input.valueAsNumber;localStorage.setItem(key,JSON.stringify(saved));status.textContent='Sparat i Mina bevakningar'}catch{status.textContent='Tillåt lokal lagring för att spara.'}
@@ -30,3 +31,4 @@ if(root)fetch('/produkter.json').then(r=>r.json()).then(rows=>{
  }
  draw()
 }).catch(()=>root.textContent='Kunde inte läsa priser. Försök igen senare.')
+
