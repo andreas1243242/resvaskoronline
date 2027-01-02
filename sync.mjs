@@ -1,3 +1,4 @@
+import {sources as extras,collect} from './extra.mjs';
 import {mergeJula} from './jula.mjs';
 import fs from 'node:fs';
 import {chromium} from 'playwright';
@@ -33,6 +34,7 @@ async function readCategory(url) {
       if (!rows.some(row => row.price > 0 && row.img?.startsWith('https://'))) {
         throw Error('Inga giltiga produkter');
       }
+      if(first)rows.next=await page.evaluate(()=>[...document.links].find(a=>a.textContent.trim()==='Next')?.href);
       return rows;
     } catch (error) {
       if (error.name !== 'TimeoutError' && !/^(HTTP |Inga giltiga|page\.goto:|page\.evaluate: Execution context)/.test(error.message)) throw error;
@@ -72,7 +74,9 @@ const previousDate = fs.readFileSync('kontrolldatum.txt', 'utf8').trim();
 async function importStore(urls, store) {
   const batch = new Map();
   try {
-    for (const url of urls) {
+    for (const base of urls) {
+      let url=base,n=1;
+      while(url){
       const rows = store === 'Dina Väskor' ? await readDina(url) : await readCategory(url);
       for (const row of rows) {
         if (!row.price || !row.img.startsWith('https://')) continue;
@@ -81,10 +85,13 @@ async function importStore(urls, store) {
         if (previous) row.tags = [...new Set([...previous.tags, ...row.tags])];
         batch.set(row.url, row);
       }
-      await new Promise(resolve => setTimeout(resolve, 1500));
+      url=rows.next;
+      if(url&&(!url.startsWith(base+'?')||Number(new URL(url).searchParams.get('page'))!==++n||n>60))throw Error('Fel sidföljd',{cause:base});
+      await new Promise(resolve => setTimeout(resolve, 900));
+      }
     }
-    if (store === 'Dina Väskor' && batch.size < old.filter(p => p.store === store).length * 0.75) {
-      throw new Error('Ovanligt få produkter hos Dina Väskor', {cause: new Error(String(batch.size))});
+    if (batch.size < old.filter(p => p.store === store).length * 0.75) {
+      throw new Error('Ovanligt få produkter hos ' + (store||'Väskkompaniet')+'', {cause: new Error(String(batch.size))});
     }
   } catch (error) {
     if (!error.cause) throw error;
@@ -105,7 +112,7 @@ try {
   await importStore(sources.filter(url => url.includes('kompaniet')), undefined);
   await importStore(sources.filter(url => !url.includes('kompaniet')), 'Resväskor.se');
   await importStore(['https://dinavaskor.se/sortiment/vaskor/resvaskor/'], 'Dina Väskor');
-for(const [store,url] of [["Jula","https://www.jula.se/catalog/fritid/vaskor-och-resetillbehor/resvaskor-och-tillbehor/resvaskor/"],["NK","https://www.nk.se/herr/vaskor/resvaskor"],["Åhléns","https://www.ahlens.se/dam/vaskor-planbocker/resvaskor"]]){
+for(const [store,url] of [["Jula","https://www.jula.se/catalog/fritid/vaskor-och-resetillbehor/resvaskor-och-tillbehor/resvaskor/"] ]){
 try {await page.goto(url,{waitUntil:'domcontentloaded',timeout:18000});const selector=store==='Jula'?'article a[href*="/resvaskor/"]':store==='NK'?'a[href*="-v00"]':'a[href*="/produkter/"]';await page.waitForSelector(selector,{state:'attached',timeout:12000});
 if(store==='NK') await page.waitForLoadState('load',{timeout:18000});
 let results=await page.evaluate(store=>{const out=new Map;for(const a of document.querySelectorAll('a[href]')){const product=store==='Jula'?/\/resvaskor\/[^/]+-\d+\/$/.test(a.pathname):store==='NK'?/-v\d+\/?$/i.test(a.pathname):a.pathname.startsWith('/produkter/');if(!product||!a.innerText.trim())continue;let e=a;for(let i=0;i<5&&e;i++,e=e.parentElement){const im=e.querySelector('img');const t=e.innerText;const pr=t.match(/(?:^|\n)(\d{1,3}(?:[\u00a0 ]\d{3})*|\d+)(?:[,.](\d{2}))?\s*kr\b/i);if(!im||!pr||t.length>650)continue;const parts=a.innerText.trim().split(/\n+/);
@@ -120,5 +127,20 @@ if (store === 'Jula') {
 if(!results.length)throw Error('Tom produktlista: '+store);for(const p of results)products.set(p.url,{...p,checked:new Date().toISOString().slice(0,10)});console.log(store,results.length);
 }catch(err){const latest=new Map();for(const file of ['produkter.json','butiksunderlag.json'])for(const p of JSON.parse(fs.readFileSync(file)))if(p.store===store&&p.checked&&(!latest.has(p.url)||latest.get(p.url).checked<=p.checked))latest.set(p.url,p);for(const p of latest.values())if(Date.now()-Date.parse(p.checked)<7*86400000)products.set(p.url,p);console.warn('::warning::'+store,'Tidigare daterade priser används i högst sju dagar',err.message)}
 }
+
+const queue=Object.keys(extras)
+await Promise.all(Array.from({length:3},async()=>{
+ while(queue.length){
+  const store=queue.shift(),saved=old.filter(x=>x.store===store)
+  try{
+   const fresh=await collect(browser,store)
+   if(fresh.length<saved.length*.75)throw Error('Ovanligt få träffar '+fresh.length)
+   for(const p of fresh)products.set(p.url,p)
+  }catch(e){
+   console.warn('::warning::'+store+' '+e.message.split('\n')[0]+'. Behåller tidigare prisdatum i högst sju dagar.')
+   for(const p of saved)if(Date.now()-Date.parse(p.checked||previousDate)<7*86400000)products.set(p.url,{...p,checked:p.checked||previousDate})
+  }
+ }
+}))
 }finally{await browser.close()}
 const catalog=mergeJula([...products.values()],JSON.parse(fs.readFileSync('butiksunderlag.json')));if(catalog.length<old.length*.75)throw Error('Ovanligt stor minskning. Föregående katalog behålls.');fs.writeFileSync('produkter.json','[\n'+catalog.map(x=>JSON.stringify(x)).join(',\n')+'\n]');fs.writeFileSync('kontrolldatum.txt',new Date().toISOString().slice(0,10));
